@@ -23,13 +23,17 @@ h1{font-size:22px;line-height:1.2;margin:0;font-weight:650}
 h2{font-size:15px;margin:0 0 12px;font-weight:650}
 main{max-width:1240px;margin:0 auto;padding:0 24px 32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
 section{padding:18px 20px;border-bottom:1px solid var(--line)}
-section:last-child{border-bottom:0}
+details{padding:0 20px;border-bottom:1px solid var(--line)}
+details:last-child{border-bottom:0}
+details[open]{padding-bottom:20px}
+summary{cursor:pointer;font-weight:650;padding:14px 0}
+.sub{margin:20px 0 12px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
 .preview{position:sticky;top:16px;border-top:6px solid var(--sev,var(--line));display:flex;flex-direction:column;max-height:calc(100vh - 32px)}
 label,.label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
 .opt{font-weight:400;color:var(--muted)}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 10px;min-height:40px}
-textarea{resize:vertical;min-height:104px;font:13px/1.5 Consolas,"Cascadia Mono",monospace}
+textarea{resize:vertical;min-height:250px;font:13px/1.5 Consolas,"Cascadia Mono",monospace}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .full{grid-column:1/-1}
@@ -62,11 +66,11 @@ button:hover{border-color:var(--accent)}
   <form class="panel" id="form" autocomplete="off">
     <section>
       <label for="bruto">Cole aqui o alerta do Zabbix</label>
-      <textarea id="bruto" spellcheck="false" placeholder="Problem started at 14:22:01 on 2026.12.26&#10;Problem name: ...&#10;Host: ...&#10;Severity: High"></textarea>
-      <p class="hint" id="extraido" role="status">Os campos abaixo são preenchidos sozinhos. Também dá para digitar direto neles.</p>
+      <textarea id="bruto" spellcheck="false" placeholder="Cole o texto cru, do jeito que vem do Zabbix.&#10;&#10;Trigger details&#10;Host  ...&#10;Trigger  ...&#10;Severity  Warning&#10;Event details&#10;Time  ..." autofocus></textarea>
+      <p class="hint" id="extraido" role="status">O chamado é montado na hora, ao lado.</p>
     </section>
-    <section>
-      <h2>Dados do alerta</h2>
+    <details id="d-dados">
+      <summary>Ajustar dados e SLA</summary>
       <div class="grid">
         <div class="full"><label for="host">Host</label><input id="host"></div>
         <div class="full"><label for="tipo">Tipo de alerta</label><input id="tipo"></div>
@@ -80,18 +84,16 @@ button:hover{border-color:var(--accent)}
           </div>
         </div>
       </div>
-    </section>
-    <section>
-      <h2>SLA e rastreamento <span class="opt">(opcional)</span></h2>
+      <h2 class="sub">SLA e rastreamento <span class="opt">(opcional)</span></h2>
       <div class="grid">
         <div class="full"><label for="slaTxt">SLA / Tempo de resposta</label><div class="chips" id="sla" role="group" aria-label="Opções rápidas de SLA"></div>
         <input id="slaTxt" placeholder="Outro: 45 min, 2h..."></div>
         <div><label for="prazo">Prazo limite / Vencimento</label><input id="prazo" placeholder="Calculado ou manual"><p class="hint" id="prazoDica"></p></div>
         <div><label for="evento">ID do Evento / Trigger</label><input id="evento"></div>
       </div>
-    </section>
-    <section>
-      <h2>Saudação e assinatura</h2>
+    </details>
+    <details id="d-ass">
+      <summary>Saudação e assinatura</summary>
       <div class="grid">
         <div><label for="nome">Seu nome</label><input id="nome" placeholder="Nome e sobrenome"></div>
         <div><label for="equipe">Equipe</label><input id="equipe"></div>
@@ -99,7 +101,7 @@ button:hover{border-color:var(--accent)}
           <select id="saudacao"><option value="auto">Automática, pelo horário</option><option>bom dia</option><option>boa tarde</option><option>boa noite</option></select></div>
       </div>
       <p class="hint">Fica salvo só neste navegador. O botão Limpar não apaga esta parte.</p>
-    </section>
+    </details>
   </form>
   <div class="panel preview" id="preview">
     <pre id="saida" tabindex="0" aria-label="Pré-visualização do chamado"></pre>
@@ -152,13 +154,23 @@ const acharSev = s => (SEVERIDADES.find(x => x[2].test(semAcento(s))) || [""])[0
 /* ---------- Extrator ---------- */
 const ROTULOS = {
   host: "host|host name|hostname|nome do host|servidor|equipamento",
-  tipo: "problem name|nome do problema|trigger name|nome da trigger|event name|nome do evento|tipo de alerta|problem|problema|trigger|alerta|resolved|resolvido",
+  tipo: "problem name|nome do problema|trigger name|nome da trigger|event name|nome do evento|tipo de alerta|problem|problema|trigger|alerta|event|evento|resolved|resolvido",
   sev: "severity|severidade|trigger severity|severidade da trigger|gravidade|prioridade|priority",
   evento: "original problem id|id do problema original|original event id|event id|eventid|id do evento|problem id|id do problema|trigger id|id da trigger|id do evento / trigger|id"
 };
 const ehRotulo = l => new RegExp(`^(${Object.values(ROTULOS).join("|")})\\s*:`, "i").test(l);
 
-function extrair(texto) {
+/* Tela "Trigger details / Event details": rótulo e valor separados por tabulação (ou em linhas alternadas) */
+const OUTROS = "problem expression|recovery expression|expressão do problema|expressão de recuperação|event generation|allow manual close|enabled|operational data|dados operacionais|time|hora|horário|tempo";
+const SOLTOS = new RegExp(`^\\s*(${`${Object.values(ROTULOS).join("|")}|${OUTROS}`.split("|").sort((a, b) => b.length - a.length).join("|")})(?:\\s+|$)(?!:)`, "i");
+function normalizar(texto) {
+  if (!/^\s*(trigger details|event details|detalhes d[aeo]s? (trigger|evento))/im.test(texto) && !/^\s*host\t/im.test(texto)) return texto;
+  return texto.split(/\r?\n/).filter(l => !/^\s*(trigger details|event details|detalhes d[aeo]s? (trigger|evento)s?)\s*$/i.test(l))
+    .map(l => /^\s*[^\t:]{2,40}\t/.test(l) ? l.replace(/^\s*([^\t:]+?)\s*\t+\s*/, "$1: ") : l.replace(SOLTOS, "$1: ")).join("\n")
+    .replace(/^([^:\n]{2,40}): *\n+(?=\S)(?![^:\n]{2,40}: )/gm, "$1: ");
+}
+function extrair(bruto) {
+  const texto = normalizar(bruto);
   const linhas = texto.split(/\r?\n/).flatMap(l => {
     const partes = l.split(/\s+\|\s+/);
     return partes.length > 1 && partes.slice(1).every(ehRotulo) ? partes : [l];
@@ -185,7 +197,7 @@ function extrair(texto) {
   r.sev = r.sev ? acharSev(r.sev) : "";
   r.resolvido = /problem has been resolved|problema (foi )?resolvido|^\s*(resolved|resolvido)\b/im.test(texto) || (tabela && /^RESOLV/i.test(cel[iStatus]));
 
-  const rotData = /^(problema?\s+(started|iniciad|comecou)|started|iniciad|inicio|(original )?(event )?(date|time)\b|data|horario|hora\b|desde|since)/;
+  const rotData = /^(problema?\s+(started|iniciad|comecou)|started|iniciad|inicio|(original )?(event )?(date|time)\b|data|horario|hora\b|tempo\b|desde|since)/;
   let fonte = linhas.filter(l => rotData.test(semAcento(l)));
   if (!fonte.length && tabela) fonte = cel.slice(0, iStatus);
   if (!fonte.length && !r.resolvido) fonte = linhas.filter(l => /\d{1,2}:\d{2}/.test(l) && /20\d{2}/.test(l)).slice(0, 1);
@@ -208,13 +220,13 @@ function lerData(s) {
 function aplicar() {
   const aviso = $("extraido"), texto = $("bruto").value;
   aviso.className = "hint";
-  if (!texto.trim()) { aviso.textContent = "Os campos abaixo são preenchidos sozinhos. Também dá para digitar direto neles."; return; }
+  if (!texto.trim()) { aviso.textContent = "O chamado é montado na hora, ao lado."; return; }
   const r = extrair(texto);
   if (!(r.host || r.tipo || r.sev || r.evento || r.data)) {
     /* Não deixa sobrar dado do alerta colado antes */
     if (estado.extraido) { ["host", "tipo", "data", "evento", "servico"].forEach(id => $(id).value = ""); estado.sev = ""; estado.extraido = false; }
-    aviso.classList.add("alerta");
-    aviso.textContent = "Não reconheci os dados neste texto. Preencha os campos abaixo manualmente.";
+    aviso.classList.add("alerta"); $("d-dados").open = true;
+    aviso.textContent = "Não reconheci os dados neste texto. Preencha em Ajustar dados.";
     return;
   }
   estado.extraido = true;
@@ -222,9 +234,10 @@ function aplicar() {
   $("host").value = r.host || ""; $("tipo").value = r.tipo || ""; $("evento").value = r.evento || "";
   $("data").value = r.data; $("servico").value = ""; estado.sev = r.sev;
   const falta = [["host", "host"], ["tipo", "tipo de alerta"], ["data", "data/hora"], ["sev", "severidade"]].filter(x => !r[x[0]]).map(x => x[1]);
+  $("d-dados").open = falta.length > 0;
   const msg = [];
   if (r.resolvido) msg.push("Atenção: este alerta consta como resolvido no Zabbix.");
-  msg.push(falta.length ? `Não encontrei: ${falta.join(", ")}. Complete abaixo.` : "Campos preenchidos. Confira antes de copiar.");
+  msg.push(falta.length ? `Não encontrei: ${falta.join(", ")}. Complete em Ajustar dados.` : "Pronto. Confira o texto e copie.");
   if (r.resolvido || falta.length) aviso.classList.add("alerta");
   aviso.textContent = msg.join(" ");
 }
@@ -282,12 +295,16 @@ async function copiar() {
     t.remove(); $("copiar").focus();
   }
   if (!ok) { getSelection().selectAllChildren($("saida")); avisar("O navegador bloqueou a cópia. O texto já está selecionado: aperte Ctrl+C.", true); }
-  else if (d.falta.length) avisar(`Copiado, mas ainda falta preencher: ${d.falta.join(", ")}.`, true);
+  else if (d.falta.length) {
+    avisar(`Copiado, mas ainda falta preencher: ${d.falta.join(", ")}.`, true);
+    if (d.falta.includes("seu nome")) $("d-ass").open = true;
+    if (d.falta.some(x => x !== "seu nome")) $("d-dados").open = true;
+  }
   else avisar("Texto copiado. É só colar no chamado.");
 }
 function limpar() {
   ["bruto", "host", "tipo", "data", "servico", "slaTxt", "prazo", "evento"].forEach(id => $(id).value = "");
-  $("artigo").value = "da"; estado.sev = ""; estado.prazoManual = false; estado.extraido = false; estado.extraido = false;
+  $("artigo").value = "da"; estado.sev = ""; estado.prazoManual = false; estado.extraido = false; estado.extraido = false; $("d-dados").open = false;
   aplicar(); atualizar(); avisar(""); $("bruto").focus();
 }
 
@@ -295,6 +312,7 @@ function limpar() {
 const CHAVE = "gerador-chamados-zabbix", PREFS = ["nome", "equipe", "saudacao"];
 $("equipe").value = EQUIPE_PADRAO;
 try { const s = JSON.parse(localStorage.getItem(CHAVE)) || {}; PREFS.forEach(id => { if (typeof s[id] === "string") $(id).value = s[id]; }); } catch (e) {}
+$("d-ass").open = !$("nome").value.trim();
 if (!$("saudacao").value) $("saudacao").value = "auto";
 const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(Object.fromEntries(PREFS.map(id => [id, $(id).value])))); } catch (e) {} };
 

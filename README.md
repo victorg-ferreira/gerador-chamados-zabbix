@@ -10,7 +10,7 @@ Cole o alerta do Zabbix e copie a descrição do chamado já formatada.
 
 1. Abra o link da página (ou baixe o `index.html` e dê dois cliques).
 2. Na primeira vez, preencha **Seu nome**. Ele fica salvo no seu navegador.
-3. Cole o alerta do Zabbix no primeiro campo e confira os dados preenchidos.
+3. Cole o texto cru do Zabbix (por exemplo, a tela Trigger details / Event details) e confira o chamado montado ao lado. Se precisar, corrija em **Ajustar dados e SLA**.
 4. Clique em **Copiar texto** e cole no chamado.
 5. Para o próximo alerta, clique em **Limpar / Novo chamado**.
 
