@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Gerador de Chamados Zabbix - CMT</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6b5d'/%3E%3Cpath d='M5 17h6l3-8 5 15 3-7h5' fill='none' stroke='white' stroke-width='2.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#e9eeec; --panel:#fbfcfb; --field:#fff; --ink:#14211f; --muted:#556562;
+  --line:#c9d3d0; --accent:#0b6b5d; --on-accent:#fff; --soft:#dcebe7; --warn:#8a4b00; --warn-bg:#fff0d6;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1716; --panel:#182220; --field:#111a18; --ink:#e6eeec; --muted:#9db0ac;
+  --line:#33433f; --accent:#5fcab6; --on-accent:#06201b; --soft:#20352f; --warn:#ffcd85; --warn-bg:#3a2b12;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{max-width:1240px;margin:0 auto;padding:22px 24px 14px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:22px;line-height:1.2;margin:0;font-weight:650}
+h2{font-size:15px;margin:0 0 12px;font-weight:650}
+main{max-width:1240px;margin:0 auto;padding:0 24px 32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+section{padding:18px 20px;border-bottom:1px solid var(--line)}
+section:last-child{border-bottom:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.preview{position:sticky;top:16px;border-top:6px solid var(--sev,var(--line));display:flex;flex-direction:column;max-height:calc(100vh - 32px)}
+label,.label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+.opt{font-weight:400;color:var(--muted)}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 10px;min-height:40px}
+textarea{resize:vertical;min-height:104px;font:13px/1.5 Consolas,"Cascadia Mono",monospace}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.full{grid-column:1/-1}
+.join{display:grid;grid-template-columns:76px 1fr;gap:8px}
+.agora{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#sla{margin-bottom:8px}
+.hint{font-size:13px;color:var(--muted);margin:6px 0 0}
+button{font:inherit;font-weight:600;min-height:40px;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{font-weight:500;display:inline-flex;align-items:center;gap:8px}
+.chips button[aria-pressed=true]{background:var(--soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}
+.dot{width:12px;height:12px;border-radius:3px;background:var(--c)}
+#saida{margin:0;padding:18px 20px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;flex:1}
+.falta{background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:0 5px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--line)}
+#status{padding:0 20px 14px;font-size:14px;min-height:36px}
+#extraido.alerta,#status.alerta{color:var(--warn)}
+@media(max-width:860px){main{grid-template-columns:1fr;padding:0 14px 24px}header{padding:18px 14px 12px}.preview{position:static;max-height:none}}
+@media(max-width:460px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gerador de Chamados Zabbix - CMT</h1>
+  <button type="button" class="limpar">Limpar / Novo chamado</button>
+</header>
+<main>
+  <form class="panel" id="form" autocomplete="off">
+    <section>
+      <label for="bruto">Cole aqui o alerta do Zabbix</label>
+      <textarea id="bruto" spellcheck="false" placeholder="Problem started at 14:22:01 on 2026.12.26&#10;Problem name: ...&#10;Host: ...&#10;Severity: High"></textarea>
+      <p class="hint" id="extraido" role="status">Os campos abaixo são preenchidos sozinhos. Também dá para digitar direto neles.</p>
+    </section>
+    <section>
+      <h2>Dados do alerta</h2>
+      <div class="grid">
+        <div class="full"><label for="host">Host</label><input id="host"></div>
+        <div class="full"><label for="tipo">Tipo de alerta</label><input id="tipo"></div>
+        <div class="full"><label for="data">Data/Hora do alerta</label><div class="agora"><input id="data" type="datetime-local" step="1"><button type="button" id="agora">Agora</button></div></div>
+        <div class="full"><span class="label" id="l-sev">Severidade</span><div class="chips" id="sev" role="group" aria-labelledby="l-sev"></div></div>
+        <div class="full">
+          <label for="servico">Indisponibilidade de quê? <span class="opt">(em branco, usa o host)</span></label>
+          <div class="join">
+            <select id="artigo" aria-label="Preposição"><option>da</option><option>do</option><option>de</option></select>
+            <input id="servico" placeholder="interface WAN, servidor de arquivos...">
+          </div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>SLA e rastreamento <span class="opt">(opcional)</span></h2>
+      <div class="grid">
+        <div class="full"><label for="slaTxt">SLA / Tempo de resposta</label><div class="chips" id="sla" role="group" aria-label="Opções rápidas de SLA"></div>
+        <input id="slaTxt" placeholder="Outro: 45 min, 2h..."></div>
+        <div><label for="prazo">Prazo limite / Vencimento</label><input id="prazo" placeholder="Calculado ou manual"><p class="hint" id="prazoDica"></p></div>
+        <div><label for="evento">ID do Evento / Trigger</label><input id="evento"></div>
+      </div>
+    </section>
+    <section>
+      <h2>Saudação e assinatura</h2>
+      <div class="grid">
+        <div><label for="nome">Seu nome</label><input id="nome" placeholder="Nome e sobrenome"></div>
+        <div><label for="equipe">Equipe</label><input id="equipe"></div>
+        <div class="full"><label for="saudacao">Saudação</label>
+          <select id="saudacao"><option value="auto">Automática, pelo horário</option><option>bom dia</option><option>boa tarde</option><option>boa noite</option></select></div>
+      </div>
+      <p class="hint">Fica salvo só neste navegador. O botão Limpar não apaga esta parte.</p>
+    </section>
+  </form>
+  <div class="panel preview" id="preview">
+    <pre id="saida" tabindex="0" aria-label="Pré-visualização do chamado"></pre>
+    <div class="actions">
+      <button type="button" class="primary" id="copiar">Copiar texto</button>
+      <button type="button" class="limpar">Limpar / Novo chamado</button>
+    </div>
+    <div id="status" role="status"></div>
+  </div>
+</main>
+<script>
+"use strict";
+/* ===== TEXTO PADRÃO: edite aqui para mudar o modelo de toda a equipe ===== */
+const EQUIPE_PADRAO = "CMT";
+const modelo = c => [
+  `Prezados, ${c.saudacao}`,
+  "Identificamos um alerta ativo na ferramenta Zabbix, relacionado ao(s) seguinte(s) item(ns):",
+  [`Host: ${c.host}`,
+   `Tipo de alerta: ${c.tipo}`,
+   `Data/Hora do alerta: ${c.data}`,
+   `Severidade: ${c.severidade}`,
+   c.sla && `SLA / Tempo de resposta: ${c.sla}`,
+   c.evento && `ID do Evento: ${c.evento}`].filter(Boolean).join("\n"),
+  `Solicitamos que iniciem as tratativas de atendimento o quanto antes, verificando a indisponibilidade ${c.servico}, adotando as ações necessárias para restabelecer o funcionamento do serviço.`,
+  "Ressaltamos que todas as informações e ações realizadas devem ser registradas neste chamado aberto, a fim de garantir o devido acompanhamento.",
+  "Caso o incidente já tenha sido solucionado, solicitamos a confirmação com evidências e uma breve descrição da ação tomada para encerramento adequado do chamado.",
+  "Ficamos no aguardo de retorno.",
+  `Atenciosamente,\n${c.nome}\n${c.equipe}`
+].join("\n\n");
+/* ===== FIM DO TEXTO PADRÃO ===== */
+
+const SEVERIDADES = [
+  ["Não classificada", "#97aab3", /^(not classified|nao classificad[ao])/],
+  ["Informação (Information)", "#7499ff", /^(information|informac|informativ|info\b)/],
+  ["Atenção (Warning)", "#ffc859", /^(warning|atencao|aviso)/],
+  ["Média (Average)", "#ffa059", /^(average|medi[ao])/],
+  ["Alta (High)", "#e97659", /^(high|alt[ao]\b)/],
+  ["Desastre (Disaster)", "#e45959", /^(disaster|desastre)/]
+];
+const SLAS = [["15 min", "15 min"], ["30 min", "30 min"], ["1h", "1h"], ["4h", "4h"], ["Sem SLA", ""]];
+
+const $ = id => document.getElementById(id);
+const estado = { sev: "", prazoManual: false };
+const p2 = n => String(n).padStart(2, "0");
+const dataBR = d => `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+const horaBR = d => `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const acharSev = s => (SEVERIDADES.find(x => x[2].test(semAcento(s))) || [""])[0];
+
+/* ---------- Extrator ---------- */
+const ROTULOS = {
+  host: "host|host name|hostname|nome do host|servidor|equipamento",
+  tipo: "problem name|nome do problema|trigger name|nome da trigger|event name|nome do evento|tipo de alerta|problem|problema|trigger|alerta|resolved|resolvido",
+  sev: "severity|severidade|trigger severity|severidade da trigger|gravidade|prioridade|priority",
+  evento: "original problem id|id do problema original|original event id|event id|eventid|id do evento|problem id|id do problema|trigger id|id da trigger|id do evento / trigger|id"
+};
+const ehRotulo = l => new RegExp(`^(${Object.values(ROTULOS).join("|")})\\s*:`, "i").test(l);
+
+function extrair(texto) {
+  const linhas = texto.split(/\r?\n/).flatMap(l => {
+    const partes = l.split(/\s+\|\s+/);
+    return partes.length > 1 && partes.slice(1).every(ehRotulo) ? partes : [l];
+  }).map(l => l.replace(/\*\*/g, "").replace(/^[^\p{L}\p{N}]+/u, "").trim());
+  const r = {};
+  for (const [campo, nomes] of Object.entries(ROTULOS)) {
+    busca: for (const nome of nomes.split("|")) for (let i = 0; i < linhas.length; i++) {
+      const m = linhas[i].match(new RegExp(`^${nome}\\s*:\\s*(.*)$`, "i"));
+      if (!m) continue;
+      let v = m[1].trim();
+      if (!v) { const prox = linhas.slice(i + 1).find(Boolean); if (prox && !/^[^:]{2,40}:(\s|$)/.test(prox)) v = prox; }
+      if (v) { r[campo] = v; break busca; }
+    }
+  }
+  /* Linha copiada da tela "Problemas": ... PROBLEM | host | problema ... */
+  const cel = texto.split(/\t|\r?\n/).map(s => s.trim()).filter(Boolean);
+  const iStatus = cel.findIndex(s => /^(PROBLEM|RESOLVED|PROBLEMA|RESOLVIDO|INCIDENTE)$/i.test(s));
+  let tabela = false;
+  if (!r.host && iStatus >= 0 && cel[iStatus + 2]) {
+    tabela = true;
+    r.host = cel[iStatus + 1]; r.tipo = r.tipo || cel[iStatus + 2];
+    r.sev = r.sev || cel.find(acharSev);
+  }
+  r.sev = r.sev ? acharSev(r.sev) : "";
+  r.resolvido = /problem has been resolved|problema (foi )?resolvido|^\s*(resolved|resolvido)\b/im.test(texto) || (tabela && /^RESOLV/i.test(cel[iStatus]));
+
+  const rotData = /^(problema?\s+(started|iniciad|comecou)|started|iniciad|inicio|(original )?(event )?(date|time)\b|data|horario|hora\b|desde|since)/;
+  let fonte = linhas.filter(l => rotData.test(semAcento(l)));
+  if (!fonte.length && tabela) fonte = cel.slice(0, iStatus);
+  if (!fonte.length && !r.resolvido) fonte = linhas.filter(l => /\d{1,2}:\d{2}/.test(l) && /20\d{2}/.test(l)).slice(0, 1);
+  r.data = lerData(fonte.join("  "));
+  return r;
+}
+function lerData(s) {
+  const h = s.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP])M)?/i);
+  if (!h) return "";
+  const a = s.match(/\b(20\d{2})[.\/-](\d{1,2})[.\/-](\d{1,2})/), b = s.match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](20\d{2})\b/);
+  const hoje = new Date();
+  const [y, m, d] = a ? [+a[1], +a[2], +a[3]] : b ? [+b[3], +b[2], +b[1]] : [hoje.getFullYear(), hoje.getMonth() + 1, hoje.getDate()];
+  let hh = +h[1];
+  if (h[4]) hh = hh % 12 + (/p/i.test(h[4]) ? 12 : 0);
+  const dt = new Date(y, m - 1, d, hh, +h[2], +(h[3] || 0));
+  if (dt.getMonth() !== m - 1 || dt.getDate() !== d || hh > 23 || +h[2] > 59) return "";
+  return `${y}-${p2(m)}-${p2(d)}T${horaBR(dt)}`;
+}
+
+function aplicar() {
+  const aviso = $("extraido"), texto = $("bruto").value;
+  aviso.className = "hint";
+  if (!texto.trim()) { aviso.textContent = "Os campos abaixo são preenchidos sozinhos. Também dá para digitar direto neles."; return; }
+  const r = extrair(texto);
+  if (!(r.host || r.tipo || r.sev || r.evento || r.data)) {
+    /* Não deixa sobrar dado do alerta colado antes */
+    if (estado.extraido) { ["host", "tipo", "data", "evento", "servico"].forEach(id => $(id).value = ""); estado.sev = ""; estado.extraido = false; }
+    aviso.classList.add("alerta");
+    aviso.textContent = "Não reconheci os dados neste texto. Preencha os campos abaixo manualmente.";
+    return;
+  }
+  estado.extraido = true;
+  /* Troca tudo, para nunca misturar dados de dois alertas */
+  $("host").value = r.host || ""; $("tipo").value = r.tipo || ""; $("evento").value = r.evento || "";
+  $("data").value = r.data; $("servico").value = ""; estado.sev = r.sev;
+  const falta = [["host", "host"], ["tipo", "tipo de alerta"], ["data", "data/hora"], ["sev", "severidade"]].filter(x => !r[x[0]]).map(x => x[1]);
+  const msg = [];
+  if (r.resolvido) msg.push("Atenção: este alerta consta como resolvido no Zabbix.");
+  msg.push(falta.length ? `Não encontrei: ${falta.join(", ")}. Complete abaixo.` : "Campos preenchidos. Confira antes de copiar.");
+  if (r.resolvido || falta.length) aviso.classList.add("alerta");
+  aviso.textContent = msg.join(" ");
+}
+
+/* ---------- Texto ---------- */
+function lerMinutos(s) {
+  const m = s.toLowerCase().match(/^(?:(\d+)\s*h(?:oras?)?)?\s*(?:e\s*)?(?:(\d+)\s*(?:m|min|minutos?)?)?$/);
+  return m ? (+m[1] || 0) * 60 + (+m[2] || 0) : 0;
+}
+function dados(agora) {
+  const v = id => $(id).value.trim(), falta = [];
+  const obr = (valor, rotulo) => { if (!valor) falta.push(rotulo); return valor || `[${rotulo}]`; };
+  const dt = v("data") ? new Date(v("data")) : null, h = agora.getHours();
+  const minutos = lerMinutos(v("slaTxt"));
+  let prazo = estado.prazoManual ? v("prazo") : "";
+  if (!estado.prazoManual && minutos) {
+    const p = new Date((dt || agora).getTime() + minutos * 60000);
+    prazo = `${dataBR(p)} ${horaBR(p).slice(0, 5)}`;
+  }
+  const sla = v("slaTxt") && prazo ? `${v("slaTxt")} (Prazo: ${prazo})` : v("slaTxt") || (prazo && `Prazo: ${prazo}`);
+  const c = {
+    saudacao: v("saudacao") !== "auto" ? v("saudacao") : h >= 5 && h < 12 ? "bom dia" : h >= 12 && h < 18 ? "boa tarde" : "boa noite",
+    host: obr(v("host"), "host"), tipo: obr(v("tipo"), "tipo de alerta"),
+    data: obr(dt ? `${dataBR(dt)} ${horaBR(dt)}` : "", "data/hora"), severidade: obr(estado.sev, "severidade"),
+    servico: v("servico") ? `${v("artigo")} ${v("servico")}` : `do host ${v("host") || "[host]"}`,
+    sla, evento: v("evento"), nome: obr(v("nome"), "seu nome"), equipe: v("equipe")
+  };
+  return { texto: modelo(c).trimEnd(), falta, prazo, semData: !dt && minutos > 0 && !estado.prazoManual };
+}
+function atualizar() {
+  const d = dados(new Date()), s = $("saida");
+  s.textContent = "";
+  const marcas = [...d.falta, "host"].map(x => `[${x}]`);
+  d.texto.split(/(\[[^\[\]\n]+\])/).forEach(t => {
+    if (d.falta.length && marcas.includes(t)) { const m = document.createElement("span"); m.className = "falta"; m.textContent = t; s.append(m); }
+    else s.append(t);
+  });
+  document.querySelectorAll("#sev button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === estado.sev));
+  document.querySelectorAll("#sla button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("slaTxt").value.trim()));
+  const sev = SEVERIDADES.find(x => x[0] === estado.sev);
+  $("preview").style.setProperty("--sev", sev ? sev[1] : "var(--line)");
+  if (!estado.prazoManual) $("prazo").value = d.prazo;
+  $("prazoDica").textContent = d.semData ? "Contado a partir de agora, pois falta a data do alerta." : "";
+  return d;
+}
+function avisar(t, alerta) { $("status").textContent = t; $("status").className = alerta ? "alerta" : ""; }
+
+async function copiar() {
+  const d = atualizar();
+  let ok = false;
+  try { await navigator.clipboard.writeText(d.texto); ok = true; } catch (e) {
+    const t = document.createElement("textarea");
+    t.value = d.texto; t.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(t); t.select();
+    try { ok = document.execCommand("copy"); } catch (e2) {}
+    t.remove(); $("copiar").focus();
+  }
+  if (!ok) { getSelection().selectAllChildren($("saida")); avisar("O navegador bloqueou a cópia. O texto já está selecionado: aperte Ctrl+C.", true); }
+  else if (d.falta.length) avisar(`Copiado, mas ainda falta preencher: ${d.falta.join(", ")}.`, true);
+  else avisar("Texto copiado. É só colar no chamado.");
+}
+function limpar() {
+  ["bruto", "host", "tipo", "data", "servico", "slaTxt", "prazo", "evento"].forEach(id => $(id).value = "");
+  $("artigo").value = "da"; estado.sev = ""; estado.prazoManual = false; estado.extraido = false; estado.extraido = false;
+  aplicar(); atualizar(); avisar(""); $("bruto").focus();
+}
+
+/* ---------- Preferências (só neste navegador) ---------- */
+const CHAVE = "gerador-chamados-zabbix", PREFS = ["nome", "equipe", "saudacao"];
+$("equipe").value = EQUIPE_PADRAO;
+try { const s = JSON.parse(localStorage.getItem(CHAVE)) || {}; PREFS.forEach(id => { if (typeof s[id] === "string") $(id).value = s[id]; }); } catch (e) {}
+if (!$("saudacao").value) $("saudacao").value = "auto";
+const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(Object.fromEntries(PREFS.map(id => [id, $(id).value])))); } catch (e) {} };
+
+/* ---------- Eventos ---------- */
+function chips(id, itens, clicar) {
+  itens.forEach(([rotulo, valor, cor]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.v = valor;
+    if (cor) { const p = document.createElement("span"); p.className = "dot"; p.style.setProperty("--c", cor); b.append(p); }
+    b.append(rotulo);
+    b.onclick = () => { clicar(valor); avisar(""); atualizar(); };
+    $(id).append(b);
+  });
+}
+chips("sev", SEVERIDADES.map(s => [s[0], s[0], s[1]]), v => estado.sev = v);
+chips("sla", SLAS, v => { $("slaTxt").value = v; estado.prazoManual = false; });
+$("form").addEventListener("submit", e => e.preventDefault());
+$("form").addEventListener("input", e => {
+  if (e.target.id === "bruto") aplicar();
+  if (e.target.id === "slaTxt") estado.prazoManual = false;
+  if (e.target.id === "prazo") estado.prazoManual = !!e.target.value.trim();
+  if (PREFS.includes(e.target.id)) salvar();
+  avisar(""); atualizar();
+});
+$("agora").onclick = () => { const d = new Date(); $("data").value = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${horaBR(d)}`; avisar(""); atualizar(); };
+$("copiar").onclick = copiar;
+document.querySelectorAll(".limpar").forEach(b => b.onclick = limpar);
+atualizar();
+setInterval(() => { if (!String(getSelection())) atualizar(); }, 30000);
+</script>
+</body>
+</html>
