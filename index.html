@@ -114,15 +114,16 @@ button:hover{border-color:var(--accent)}
 </main>
 <script>
 "use strict";
-/* ===== TEXTO PADRÃO: edite aqui para mudar o modelo de toda a equipe ===== */
+/* ===== TEXTO PADRÃO: edite aqui para mudar o modelo de toda a equipe =====
+   O que estiver entre ** e ** sai em negrito. */
 const EQUIPE_PADRAO = "CMT";
 const modelo = c => [
   `Prezados, ${c.saudacao}`,
   "Identificamos um alerta ativo na ferramenta Zabbix, relacionado ao(s) seguinte(s) item(ns):",
-  [`Host: ${c.host}`,
-   `Tipo de alerta: ${c.tipo}`,
-   `Data/Hora do alerta: ${c.data}`,
-   `Severidade: ${c.severidade}`,
+  [`**Host:** ${c.host}`,
+   `**Tipo de alerta:** ${c.tipo}`,
+   `**Data/Hora do alerta:** ${c.data}`,
+   `**Severidade:** ${c.severidade}`,
    c.sla && `SLA / Tempo de resposta: ${c.sla}`,
    c.evento && `ID do Evento: ${c.evento}`].filter(Boolean).join("\n"),
   `Solicitamos que iniciem as tratativas de atendimento o quanto antes, verificando a indisponibilidade ${c.servico}, adotando as ações necessárias para restabelecer o funcionamento do serviço.`,
@@ -248,7 +249,7 @@ function lerMinutos(s) {
   return m ? (+m[1] || 0) * 60 + (+m[2] || 0) : 0;
 }
 function dados(agora) {
-  const v = id => $(id).value.trim(), falta = [];
+  const v = id => $(id).value.trim(), falta = [], prot = t => t.replace(/\*/g, "\uE000");
   const obr = (valor, rotulo) => { if (!valor) falta.push(rotulo); return valor || `[${rotulo}]`; };
   const dt = v("data") ? new Date(v("data")) : null, h = agora.getHours();
   const minutos = lerMinutos(v("slaTxt"));
@@ -262,18 +263,28 @@ function dados(agora) {
     saudacao: v("saudacao") !== "auto" ? v("saudacao") : h >= 5 && h < 12 ? "bom dia" : h >= 12 && h < 18 ? "boa tarde" : "boa noite",
     host: obr(v("host"), "host"), tipo: obr(v("tipo"), "tipo de alerta"),
     data: obr(dt ? `${dataBR(dt)} ${horaBR(dt)}` : "", "data/hora"), severidade: obr(estado.sev, "severidade"),
-    servico: v("servico") ? `${v("artigo")} ${v("servico")}` : `do host ${v("host") || "[host]"}`,
+    servico: v("servico") ? `${v("artigo")} ${prot(v("servico"))}` : `do host **${prot(v("host")) || "[host]"}**`,
     sla, evento: v("evento"), nome: obr(v("nome"), "seu nome"), equipe: v("equipe")
   };
-  return { texto: modelo(c).trimEnd(), falta, prazo, semData: !dt && minutos > 0 && !estado.prazoManual };
+  /* Protege asteriscos digitados nos campos, para não virarem negrito */
+  for (const k in c) if (k !== "servico") c[k] = c[k].replace(/\*/g, "\uE000");
+  const linhas = modelo(c).trimEnd().split("\n").map(l => l.split("**").map((t, i) => ({ t: t.replace(/\uE000/g, "*"), b: i % 2 === 1 })).filter(x => x.t));
+  return { linhas, texto: linhas.map(l => l.map(x => x.t).join("")).join("\n"), falta, prazo, semData: !dt && minutos > 0 && !estado.prazoManual };
 }
 function atualizar() {
   const d = dados(new Date()), s = $("saida");
   s.textContent = "";
   const marcas = [...d.falta, "host"].map(x => `[${x}]`);
-  d.texto.split(/(\[[^\[\]\n]+\])/).forEach(t => {
-    if (d.falta.length && marcas.includes(t)) { const m = document.createElement("span"); m.className = "falta"; m.textContent = t; s.append(m); }
-    else s.append(t);
+  d.linhas.forEach((l, i) => {
+    if (i) s.append("\n");
+    l.forEach(x => {
+    const alvo = x.b ? document.createElement("b") : document.createDocumentFragment();
+    x.t.split(/(\[[^\[\]\n]+\])/).forEach(t => {
+      if (d.falta.length && marcas.includes(t)) { const m = document.createElement("span"); m.className = "falta"; m.textContent = t; alvo.append(m); }
+      else alvo.append(t);
+    });
+    s.append(alvo);
+    });
   });
   document.querySelectorAll("#sev button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === estado.sev));
   document.querySelectorAll("#sla button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === $("slaTxt").value.trim()));
@@ -288,11 +299,17 @@ function avisar(t, alerta) { $("status").textContent = t; $("status").className 
 async function copiar() {
   const d = atualizar();
   let ok = false;
-  try { await navigator.clipboard.writeText(d.texto); ok = true; } catch (e) {
-    const t = document.createElement("textarea");
-    t.value = d.texto; t.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(t); t.select();
-    try { ok = document.execCommand("copy"); } catch (e2) {}
-    t.remove(); $("copiar").focus();
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = `<div>${d.linhas.map(l => l.map(x => x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)).join("")).join("<br>")}</div>`;
+  /* Copia com negrito e também em texto simples: o sistema de chamados usa o que aceitar */
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([d.texto], { type: "text/plain" }) })]);
+    ok = true;
+  } catch (e) {
+    const aoCopiar = ev => { ev.preventDefault(); ev.clipboardData.setData("text/html", html); ev.clipboardData.setData("text/plain", d.texto); ok = true; };
+    document.addEventListener("copy", aoCopiar);
+    try { document.execCommand("copy"); } catch (e2) {}
+    document.removeEventListener("copy", aoCopiar);
   }
   if (!ok) { getSelection().selectAllChildren($("saida")); avisar("O navegador bloqueou a cópia. O texto já está selecionado: aperte Ctrl+C.", true); }
   else if (d.falta.length) {
